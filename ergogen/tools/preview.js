@@ -1,77 +1,95 @@
 #!/usr/bin/env node
-// Render an annotated SVG preview of the board.
+'use strict';
+
+// Renders preview.png from keyboard.yaml.
 //
-//   node tools/preview.js 03-pcb.yaml preview.svg
+//   node tools/preview.js [out.png]
 //
-// The plate boundary is drawn from the extracted chain polygon rather than
-// makerjs' toSVGPathData: that exporter emits interior union seams, which
-// stroke as phantom edges and make solid regions look like cut-outs.
+// The plate boundary is traced from the extracted chain rather than makerjs'
+// toSVGPathData, which emits interior union seams that stroke as phantom edges
+// and make solid regions read as cut-outs.
 
 const fs = require('fs');
 const path = require('path');
-const yaml = require('js-yaml');
-const m = require('makerjs');
-const prep = require('ergogen/src/prepare');
-const units_lib = require('ergogen/src/units');
-const points_lib = require('ergogen/src/points');
-const outlines_lib = require('ergogen/src/outlines');
+const maker = require('makerjs');
+const { Resvg } = require('@resvg/resvg-js');
+const g = require('../lib/geometry');
 
-const src = process.argv[2] || path.join(__dirname, '..', 'keyboard.yaml');
-const dest = process.argv[3] || path.join(__dirname, '..', 'preview.svg');
+const dest = process.argv[2] || path.join(__dirname, '..', 'preview.png');
 
-const cfg = prep.unnest(yaml.load(fs.readFileSync(src, 'utf8')));
-const units = units_lib.parse(cfg);
-const points = points_lib.parse(cfg.points, units);
-const outlines = outlines_lib.parse(cfg.outlines, points, units);
+// Approximate envelopes, mm. Positions come from the source so they cannot
+// drift from the PCB; only the body sizes live here.
+const PARTS = {
+  promicro: { width: 18, height: 33, label: 'nice!nano', fill: '#b294bb' },
+  jstph: { width: 10, height: 8, label: 'LiPo JST', fill: '#cc6666' },
+  slider: { width: 12, height: 8, label: 'power', fill: '#81a2be' },
+  button: { width: 8, height: 8, label: 'reset', fill: '#81a2be' },
+};
 
-const ext = m.measure.modelExtents(outlines.case);
-const pad = 6;
-const W = (ext.high[0] - ext.low[0]) + pad * 2;
-const H = (ext.high[1] - ext.low[1]) + pad * 2;
-const tx = x => (x - ext.low[0] + pad).toFixed(2);
-const ty = y => (ext.high[1] - y + pad).toFixed(2); // SVG y grows downward
+const PX_PER_MM = 4;
+const PAD = 6;
 
-let chains = m.model.findChains(outlines.case);
-if (!Array.isArray(chains)) chains = [chains];
-const poly = m.chain.toKeyPoints(chains[0], 0.4);
-const casePath = poly.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join(' ') + ' Z';
+const { doc, units, points, outlines } = g.load();
+const box = g.extents(outlines.case);
 
-let keys = '';
-for (const [name, p] of Object.entries(points)) {
-  const w = p.meta.width, h = p.meta.height, r = -(p.r || 0);
+const W = box.width + PAD * 2;
+const H = box.depth + PAD * 2;
+const tx = (x) => (x - box.left + PAD).toFixed(2);
+const ty = (y) => (box.top - y + PAD).toFixed(2); // SVG y grows downward
+
+const found = maker.model.findChains(outlines.case);
+const chain = Array.isArray(found) ? found[0] : found;
+const plate = maker.chain.toKeyPoints(chain, 0.4)
+  .map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(2)} ${p[1].toFixed(2)}`)
+  .join(' ') + ' Z';
+
+const keys = Object.entries(points).map(([name, p]) => {
+  const { width, height } = p.meta;
   const fill = name.includes('thumbs') ? '#f2b134'
-             : name.includes('ext_')   ? '#4ba69a'
-             : '#ccd6de';
-  keys += `<g transform="translate(${tx(p.x)},${ty(p.y)}) rotate(${r.toFixed(2)})">`
-        + `<rect x="${(-w/2).toFixed(2)}" y="${(-h/2).toFixed(2)}" width="${w}" height="${h}" `
-        + `rx="1" fill="${fill}" fill-opacity="0.9" stroke="#5a5f66" stroke-width="0.3"/></g>\n`;
-}
+    : name.includes('ext_') ? '#4ba69a'
+      : '#ccd6de';
+  return `<g transform="translate(${tx(p.x)},${ty(p.y)}) rotate(${(-(p.r || 0)).toFixed(2)})">`
+    + `<rect x="${(-width / 2).toFixed(2)}" y="${(-height / 2).toFixed(2)}" `
+    + `width="${width}" height="${height}" rx="1" fill="${fill}" fill-opacity="0.9" `
+    + `stroke="#5a5f66" stroke-width="0.3"/></g>`;
+}).join('\n');
 
-// approximate component envelopes, mm
-const comps = [
-  ['nice!nano', 0, -28, 18, 33, '#b294bb'],
-  ['LiPo JST',  0, -52, 10,  8, '#cc6666'],
-  ['power',     0,  -4, 12,  8, '#81a2be'],
-  ['reset',     0,   8,  8,  8, '#81a2be'],
-];
-let comp = '';
-for (const [n, x, y, w, h, c] of comps) {
-  comp += `<rect x="${tx(x - w/2)}" y="${ty(y + h/2)}" width="${w}" height="${h}" rx="1" `
-        + `fill="${c}" fill-opacity="0.6" stroke="#3b4048" stroke-width="0.35"/>`
-        + `<text x="${tx(x)}" y="${ty(y)}" font-size="3.2" text-anchor="middle" `
-        + `dominant-baseline="middle" fill="#22252a" font-family="sans-serif">${n}</text>\n`;
-}
+const parts = Object.values(doc.pcbs.monoblock.footprints)
+  .filter((fp) => PARTS[fp.what] && fp.where && fp.where.shift)
+  .map((fp) => {
+    const { width, height, label, fill } = PARTS[fp.what];
+    const [x, y] = fp.where.shift;
+    return `<rect x="${tx(x - width / 2)}" y="${ty(y + height / 2)}" width="${width}" `
+      + `height="${height}" rx="1" fill="${fill}" fill-opacity="0.6" stroke="#3b4048" stroke-width="0.35"/>`
+      + `<text x="${tx(x)}" y="${ty(y)}" font-size="3.2" text-anchor="middle" `
+      + `dominant-baseline="middle" fill="#22252a" font-family="sans-serif">${label}</text>`;
+  }).join('\n');
 
-const caption = `58 keys - ${(ext.high[0]-ext.low[0]).toFixed(1)} x ${(ext.high[1]-ext.low[1]).toFixed(1)} mm`
-              + ` - ${units.splay} deg splay - Choc ${units.kx}x${units.ky}`;
+const feet = (outlines.bumpons ? doc.outlines.bumpons[0].where : [])
+  .map(({ shift: [x, y] }) => `<circle cx="${tx(x)}" cy="${ty(y)}" r="4" `
+    + `fill="none" stroke="#8a94a0" stroke-width="0.4" stroke-dasharray="1.5 1.5"/>`)
+  .join('\n');
 
-fs.writeFileSync(dest, `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(1)}mm" height="${H.toFixed(1)}mm" viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}">
+const caption = `${Object.keys(points).length} keys — `
+  + `${box.width.toFixed(1)} × ${box.depth.toFixed(1)} mm — `
+  + `${units.splay}° splay — Choc ${units.kx}×${units.ky} pitch`;
+
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(2)}" height="${H.toFixed(2)}" viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<g transform="translate(${pad - ext.low[0]},${ext.high[1] + pad}) scale(1,-1)">
-  <path d="${casePath}" fill="#e6ecf2" stroke="#1d2733" stroke-width="0.8"/>
+<g transform="translate(${PAD - box.left},${box.top + PAD}) scale(1,-1)">
+  <path d="${plate}" fill="#e6ecf2" stroke="#1d2733" stroke-width="0.8"/>
 </g>
-${keys}${comp}
-<text x="${(W/2).toFixed(1)}" y="${(H-1.5).toFixed(1)}" font-size="3.6" text-anchor="middle" font-family="sans-serif" fill="#4a4f57">${caption}</text>
-</svg>`);
+${keys}
+${parts}
+${feet}
+<text x="${(W / 2).toFixed(2)}" y="${(H - 1.5).toFixed(2)}" font-size="3.6" text-anchor="middle" font-family="sans-serif" fill="#4a4f57">${caption}</text>
+</svg>`;
 
-console.log(`wrote ${dest}  (${W.toFixed(1)} x ${H.toFixed(1)} mm)`);
+const png = new Resvg(svg, {
+  fitTo: { mode: 'width', value: Math.round(W * PX_PER_MM) },
+}).render().asPng();
+
+fs.writeFileSync(dest, png);
+console.log(`wrote ${path.relative(process.cwd(), dest)} `
+  + `(${box.width.toFixed(1)} × ${box.depth.toFixed(1)} mm, `
+  + `${Math.round(W * PX_PER_MM)}px wide, ${(png.length / 1024).toFixed(0)} KB)`);

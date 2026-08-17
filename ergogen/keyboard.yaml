@@ -5,152 +5,92 @@ meta:
   notes: >
     58-key wireless asymmetric angled monoblock, Kailh Choc v1.
     Left 4x6 + 3 thumbs (27 keys), right 4x7 + 3 thumbs (31 keys).
-    nice!nano v2 / ZMK / LiPo. Single-file source: points, outlines, PCB.
+    nice!nano v2 / ZMK / LiPo. Single file: points, outlines, PCB.
 
-    Design intent, in the order the constraints actually bind:
-      1. Fit inside a 14"/16" MacBook Pro chassis  -> width <= ~300mm.
-      2. Number row present, function row absent   -> 4 rows, never 5.
-      3. Symbols reachable without a layer         -> 7th column, right only.
-      4. Wrist splay to relieve ulnar deviation    -> 22.5 deg per half.
-      5. Everything else yields to those four.
+    Constraints, in the order they bind:
+      1. Fit a 14"/16" MacBook Pro chassis -> width <= 312.6mm
+      2. Number row present, function row absent -> 4 rows
+      3. Symbols reachable without a layer -> 7th column, right only
+      4. Splay to relieve ulnar deviation -> 22.5 deg per half
+
+    Measured claims live in test/, not in comments. `npm test`.
 
 # ===========================================================================
 # UNITS
 # ===========================================================================
 units:
-  # Kailh Choc v1 pitch. Ergogen already ships these as cx/cy; aliased so the
-  # rest of the file reads in keyboard terms rather than ergogen terms.
-  kx: cx                      # 18mm column pitch
-  ky: cy                      # 17mm row pitch
+  kx: cx                       # 18mm column pitch (Choc v1)
+  ky: cy                       # 17mm row pitch
 
-  # --- Splay -------------------------------------------------------------
-  # Rotation applied to each half so the key columns line up with the
-  # forearm instead of with the desk edge.
-  #
-  # DIRECTION: the LEFT half rotates by -splay (clockwise). On a monoblock
-  # the hands come in from the sides, so the left forearm points forward AND
-  # inward; with a neutral wrist the fingers follow it. A column must
-  # therefore lean up-and-inward, which is a clockwise turn of the left half.
-  # Consequence: the top of each half leans toward the centreline, so the two
-  # halves form a lambda and the NUMBER ROW is the tightest point, not the
-  # thumbs. That single fact drives center_gap below.
-  #
-  # COST: splay is the dominant term in board DEPTH -- not the number row,
-  # which is where the blame usually lands. Measured on this file:
-  #     4 rows, splay 0    -> 105.4mm deep      4 rows, splay 22.5 -> 135.7mm
-  #     3 rows, splay 0    ->  91.2mm deep      4 rows, splay 20   -> 131.0mm
-  # The splay costs 30.4mm; the number row costs 14.2mm. Splay is 2.1x the
-  # number row, and the number row is the feature he actually asked for.
-  # Roughly 1.4mm of depth per degree of splay; spec window is 20-25 deg.
-  #
-  # Nothing here gets the board under the 108mm MacBook keyboard well while
-  # keeping any splay at all, so the overhang is the price of the splay and
-  # is not worth trading keys to avoid. See the trackpad note in outlines.
+  # The LEFT half rotates by -splay (clockwise), so the top of each half leans
+  # toward the centreline and the halves are tightest at the NUMBER ROW, not
+  # the thumbs. That is what center_gap has to clear.
+  # Splay dominates board depth: see test/plate.test.js.
   splay: 22.5
 
-  # --- Centre separation -------------------------------------------------
-  # Horizontal distance between the two INNER (index-side) columns.
-  # Not a free parameter: it is what sets overall width, 1mm of gap = 1mm of
-  # width. Measured sweep at 22.5 deg splay, clearance = closest approach of
-  # the two inner number-row keys:
-  #     gap 50 -> 266.4mm wide, keys OVERLAP by 11.2mm   (unbuildable)
-  #     gap 60 -> 276.4mm wide, keys OVERLAP by  2.0mm   (unbuildable)
-  #     gap 66 -> 282.4mm wide, clearance  3.5mm
-  #     gap 82 -> 298.4mm wide, clearance 18.3mm         <-- chosen
-  #     gap 90 -> 306.4mm wide, clearance 26.6mm
-  # 82 is chosen for the WIDTH, not the clearance: 298.4mm plate leaves
-  # ~7mm per side for case wall + tolerance inside the 312.6mm MacBook
-  # chassis. Going wider improves shoulder posture but eats that budget.
+  # Horizontal distance between the two INNER (index-side) columns. Sets
+  # overall width 1:1, and is a floor rather than a preference -- below ~66
+  # the inner number keys interpenetrate. See test/clearance.test.js.
   center_gap: 82
 
-  # --- Column stagger ----------------------------------------------------
-  # Cumulative, applied outer -> inner (ergogen accumulates key.stagger down
-  # the column list). Resulting offsets from the outer column, in mm:
-  #     outer 0.0 | pinky 5.7 | ring 11.3 | middle 14.2 | index 8.5 | inner 5.7
-  # Middle finger reaches farthest, pinky least. Outer sits nearest the user
-  # because it is a stretched pinky column.
+  # Cumulative, applied outer -> inner. Middle finger reaches farthest; the
+  # outer column sits nearest the user because it is a stretched pinky column.
   s_pinky: ky/3
   s_ring: ky/3
   s_middle: ky/6
   s_index: -ky/3
   s_inner: -ky/6
 
-  # --- Left-half anchor --------------------------------------------------
-  # A zone is built rightward from its anchor, so anchoring the left half at
-  # -center_gap/2 would put its OUTER column there and march the rest across
-  # the centreline. Back-compute so the INNER column lands at -center_gap/2.
+  # A zone builds rightward from its anchor, so anchoring the left half at
+  # -center_gap/2 would put its OUTER column there. Back-compute so the INNER
+  # column lands on the centreline offset instead.
   stag_total: s_pinky + s_ring + s_middle + s_index + s_inner
   cs: cos(splay * pi / 180)
   sn: sin(splay * pi / 180)
   half_dx: 5*kx*cs + stag_total*sn
   anchor_x: -center_gap/2 - half_dx
 
-  # --- Thumb cluster -----------------------------------------------------
-  # UNVALIDATED AGAINST A REAL HAND. Print 1:1 and check before ordering.
-  # Expressed as a true circular arc so exactly one number (t_pivot) controls
-  # how much the cluster curls toward the thumb, and the key spacing stays
-  # exact regardless.  See points.zones.thumbs for the mechanism.
-  t_drop: 24                 # first thumb key, below the index bottom key (1.4 row pitches)
-  t_gap: 19.5                # centre-to-centre along the arc (Choc cap is 17.5)
-  # t_pivot is the arc radius. It is NOT a thumb-CMC radius -- on a flat
-  # board a tightly curled cluster just dives away from the user, lengthening
-  # the reach to the far key and deepening the board. Measured: dropping
-  # t_pivot from 180 to 95 makes the reach spread WORSE and the board deeper.
-  # So this is a shallow arc, near a straight row, and that is deliberate.
-  t_pivot: 180               # larger = flatter row = shallower board
+  # --- Thumb cluster (UNVALIDATED -- print 1:1 before ordering) -----------
+  t_drop: 24                   # below the index bottom key
+  t_gap: 19.5                  # centre-to-centre along the arc
+  # Arc radius. Larger = flatter row = shallower board. This is not a thumb-CMC
+  # radius: on a flat board a tight curl dives away from the user, lengthening
+  # the reach to the far key.
+  t_pivot: 180
   t_arc: 2 * asin(t_gap / (2 * t_pivot)) * 180 / pi   # derived, keeps t_gap exact
-  # t_tilt counter-rotates the cluster against the half's splay, because the
-  # thumb does not approach along the same axis as the fingers. Without it
-  # the cluster inherits the full -22.5 deg and dives away from the user as
-  # it sweeps inward, which both stretches the reach to the far key and
-  # deepens the board. Measured here, reach = distance from the index HOME
-  # key to each thumb key, which is what the hand actually feels:
-  #     t_tilt  0 -> 41.0 / 46.3 / 59.5 mm  (spread 18.5)   depth 144.0mm
-  #     t_tilt  6 -> 41.0 / 44.5 / 56.7 mm  (spread 15.7)   depth 140.0mm
-  #     t_tilt 12 -> 41.0 / 42.6 / 53.6 mm  (spread 12.6)   depth 135.7mm
-  #     t_tilt 16 -> 41.0 / 41.3 / 51.5 mm  (spread 10.5)   depth 132.7mm
-  # Past ~16 the cluster starts colliding with the inner bottom-row key.
-  # 12 is a deliberately moderate pick; this is the FIRST number to tune on
-  # a 1:1 paper print, since only his thumb can settle it.
-  t_tilt: 12                 # degrees, counter-rotation vs the finger splay
+  # Counter-rotation against the half's splay, because the thumb does not
+  # approach along the finger axis. Caps foul the inner bottom-row key at
+  # ~13.7, so 12 leaves under 1mm of margin -- test/clearance.test.js pins it.
+  t_tilt: 12
 
-  # --- Plate -------------------------------------------------------------
-  bezel: 3                   # material around the key field
-  key_box: 0.4               # raw key rects oversized so the union is not
-                             # degenerate (exactly-tangent rects are fragile)
+  bezel: 3                     # material around the key field
+  key_box: 0.4                 # oversize raw key rects; exactly-tangent
+                               # rectangles union unreliably
 
 # ===========================================================================
-# MATRIX WIRING
-#
-# A monoblock runs ONE controller, so the halves must not share column nets:
-# ergogen copies column_net verbatim when mirroring, so without an override
-# every key and its twin would land on the same intersection and register as
-# one keypress. key.mirror.column_net gives the right half its own columns.
+# POINTS
 #
 #   13 columns  P0-P5 (left), P6-P10 + P14-P15 (right)
 #    5 rows     P16, P18, P19, P20, P21
-#   ---------------------------------------------------------------
-#   18 GPIO     which is EVERY usable pin on the Pro Micro footprint
-#               (P0-P10, P14-P16, P18-P21; there is no P11-P13 or P17).
+#   18 GPIO, which is every usable pin on the Pro Micro footprint.
 #
-# Zero headroom is a real constraint, not a cosmetic one -- an encoder needs
-# 2 pins and a layer-indicator LED needs 1, and neither fits. If you want one
-# of those, the cheapest recipe is to drop the ext column to 3 keys and hang
-# them off the right half's spare (column, P21) slots:
-#     ext_top -> P6/P21,  ext_home -> P7/P21,  ext_bottom -> P8/P21
-# That frees P15 for 17 pins total, keeps every trace inside its own half,
-# and also removes the single key that makes this board deepest (see below).
+# Zero headroom: an encoder needs 2 pins and a layer LED needs 1, and neither
+# fits. Dropping ext to 3 keys onto the right half's spare (column, P21) slots
+# frees P15.
 # ===========================================================================
 points:
   key:
-    padding: ky              # row pitch   -- width/height do NOT set pitch
-    spread: kx               # column pitch
+    padding: ky                # row pitch -- width/height do NOT set pitch
+    spread: kx                 # column pitch
     width: kx
     height: ky
     bind: [0, 0, 0, 0]
 
   zones:
-    # ---- Core 4x6 matrix. Drawn on the left, mirrored to the right. ------
+    # Core 4x6 matrix, drawn left and mirrored right.
+    # mirror.column_net is mandatory: ergogen copies column_net verbatim when
+    # mirroring, so without it every key and its twin share an intersection
+    # and register as one press.
     matrix:
       anchor:
         shift: [anchor_x, 0]
@@ -186,21 +126,11 @@ points:
         top.row_net: P19
         num.row_net: P20
 
-    # ---- 3-key thumb arc -------------------------------------------------
-    # Mechanism: with spread: 0 every column shares one anchor, and a constant
-    # `origin` therefore resolves to the SAME physical pivot for every splay.
-    # The keys then lie on an exact circle of radius t_pivot whose chord is
-    # 2*t_pivot*sin(t_arc/2) = t_gap. That is the whole point of deriving
-    # t_arc: change t_pivot to curl the cluster and the spacing stays right.
-    #
-    # `rotate: t_tilt` counter-rotates the cluster against the half's splay.
-    # The thumb does not approach along the same axis as the fingers, and
-    # without this the cluster inherits the full -22.5 deg and dives away
-    # from the user as it sweeps inward -- which both lengthens the reach to
-    # the innermost key and makes the board deeper.
-    #
-    # Column nets are borrowed from the matrix; the dedicated row net P21 is
-    # what keeps these keys distinct.
+    # 3-key thumb arc. With spread: 0 every column shares one anchor, so a
+    # constant `origin` resolves to the same physical pivot for every key and
+    # they lie on an exact circle of radius t_pivot. Deriving t_arc from t_gap
+    # is what keeps spacing correct when t_pivot changes.
+    # Column nets are borrowed from the matrix; row net P21 keeps them distinct.
     thumbs:
       key:
         row_net: P21
@@ -227,29 +157,15 @@ points:
       rows:
         cluster:
 
-    # ---- 7th column, RIGHT HALF ONLY -------------------------------------
-    # Holds - = [ ] ' \ and Enter at fixed positions so the symbols he uses
-    # writing TypeScript never sit behind a layer. These are the columns a
-    # standard keyboard already puts under the right pinky, which is why this
-    # is not the same proposition as the Q11 macro column he never used --
-    # that one was an EXTRA column on the left, with no muscle memory behind
-    # it. NOTE: 4 keys covers 4 of those 7 legends; the rest still need a
-    # layer. Do not expect this column to eliminate layers, only to anchor
-    # the symbols that hurt most when they move.
+    # 7th column, RIGHT HALF ONLY. Anchors - = [ ] ' \ and Enter near where a
+    # standard board already puts them; 4 keys does not cover all 7 legends.
     #
-    # Built on the left and mirrored, with asym: clone dropping the left
-    # copy. Anchoring a plain zone to a mirror_* point instead would place it
-    # correctly but leave it rotated the wrong way, because shifts are
-    # mirrored inside a mirrored frame.
+    # Built on the left and mirrored with asym: clone dropping the left copy.
+    # Anchoring a plain zone to a mirror_* point instead places it correctly
+    # but rotated the wrong way, because shifts mirror inside a mirrored frame.
     #
-    # DEPTH: ext_num is the single highest point on the whole board. It sits
-    # one column further outboard than matrix_outer_num, and outboard means
-    # upward at 22.5 deg, so this one key alone adds 6.9mm of depth
-    # (135.7mm -> 128.8mm without it). It dominates so completely that
-    # deleting the ENTIRE number row from the main matrix changes the board
-    # depth by exactly 0.0mm while ext_num is still there. If depth ever
-    # needs to come down, this key is the first and cheapest thing to cut,
-    # and cutting it also frees a GPIO (see the matrix note above).
+    # ext_num is the highest point on the board and alone sets its depth --
+    # see test/plate.test.js. Cutting it saves 6.9mm and frees P15.
     ext:
       key:
         column_net: P15
@@ -270,28 +186,23 @@ points:
 # OUTLINES
 # ===========================================================================
 outlines:
-  # One rectangle per key, deliberately oversized by key_box. At exactly
-  # [kx, ky] the rectangles are only TANGENT at 18/17 pitch, and unioning
-  # tangent polygons is numerically fragile. The overlap costs nothing --
-  # expand below sets the real bezel.
+  # Oversized by key_box: at exactly [kx, ky] the rectangles are only tangent,
+  # and unioning tangent polygons is numerically fragile.
   raw:
     - what: rectangle
       where: true
       size: [kx + key_box, ky + key_box]
 
-  # Bezel around the key field. On its own this is TWO disjoint islands:
-  # the splayed halves never touch. Verified: 2 closed loops.
+  # Bezel around the key field. On its own this is TWO disjoint islands.
   halves:
     - what: outline
       name: raw
       expand: bezel
       fillet: 2
 
-  # Structural web across the centre wedge, tying the halves into one body
-  # and carrying the MCU, battery and switches. Walked as a ring: across the
-  # top between the inner number keys, down the right inner column, across
-  # below the thumbs, back up the left inner column. Every vertex is a `ref`,
-  # so the web re-derives itself when splay or center_gap change.
+  # Structural web across the centre wedge, tying the halves into one body and
+  # carrying the MCU, battery and switches. Every vertex is a ref, so the web
+  # re-derives when splay or center_gap change.
   bridge:
     - what: polygon
       points:
@@ -308,7 +219,7 @@ outlines:
         - ref: matrix_inner_bottom
           shift: [0, -ky/2]
 
-  # The unibody plate / PCB edge cut. Verified: 1 closed loop.
+  # The plate / PCB edge cut. Must be exactly one closed loop.
   case:
     - what: outline
       name: halves
@@ -316,41 +227,25 @@ outlines:
       name: bridge
       operation: add
 
-  # Silicone bumpon positions, EXPORTED FOR THE CASE, not cut from the plate.
-  #
-  # Two things make these worth deriving rather than eyeballing:
-  #
-  # 1. The board is NOT centred on the origin. The 7th column only exists on
-  #    the right, so the plate runs x = -141.1 .. +157.8 and its geometric
-  #    centre is x = +8.3. Centre the board on the machine and the origin
-  #    sits 8.3mm LEFT of the machine centreline.
-  # 2. The plate is 298.9mm wide but the MacBook keyboard well is only 278mm.
-  #    Anything outboard of the well rests on the perforated speaker grille,
-  #    which muffles the speakers and walks debris into them. Allowing for
-  #    the offset above, that limits feet to x = -130.7 .. +147.3.
-  #
-  # All six below are verified fully inside the plate and inside that band.
-  # Where the board sits front-to-back is a measurement, not something this
-  # file can derive, so check them against your own machine.
+  # Silicone feet, EXPORTED FOR THE CASE, not cut from the plate.
+  # The board is not centred on the origin (the 7th column is right-only), and
+  # the MacBook keyboard well is narrower than the plate, so feet outboard of
+  # the well rest on the speaker grille. test/plate.test.js enforces both.
+  # Front-to-back placement is a measurement this file cannot derive.
   bumpons:
     - what: circle
       radius: 4
       where:
         - shift: [-107, 52]
         - shift: [124, 52]
-        - shift: [-128, 2]
+        - shift: [-125, 2]
         - shift: [142, 2]
-        - shift: [-58, -30]
-        - shift: [58, -30]
+        - shift: [-58, -42]
+        - shift: [58, -42]
 
-  # NO TRACKPAD RELIEF, deliberately.
-  #
-  # The plate is deeper than the 108mm keyboard well, so ~35mm overhangs, and
-  # since the display blocks the far edge that overhang lands on the
-  # trackpad. That is fine: the 14"/16" trackpad is Force Touch, so it has no
-  # moving parts to depress, and a silicone foot is not conductive so it
-  # cannot register as a touch. Cutting a relief would only weaken the web
-  # that carries the battery, for no mechanical gain.
+  # No trackpad relief: the 14"/16" trackpad is Force Touch, so it has no
+  # moving parts to depress, and silicone is not conductive. A relief would
+  # only weaken the web carrying the battery.
 
 # ===========================================================================
 # PCB
@@ -361,16 +256,10 @@ pcbs:
       main:
         outline: case
     footprints:
-      # Kailh Choc v1 with SMD hotswap socket on the BACK.
-      #
-      # reverse MUST be false here. It is tempting to set it because half the
-      # points are mirrored, but ergogen mirrors a point by negating x and r
-      # and then emits the footprint with a plain (at x y r) -- a rotation,
-      # never a copper mirror. `reverse` exists so ONE panel can serve both
-      # halves of a SPLIT board; on a unibody it just duplicates every socket
-      # onto the front. Measured: reverse: true adds 116 extra 3mm
-      # non-plated holes and 116 extra SMD pads across the 58 switches,
-      # including a second 3mm hole drilled at a position already drilled.
+      # reverse MUST stay false. It exists so one panel can serve both halves
+      # of a SPLIT board; ergogen mirrors a point by negating x and r and emits
+      # a plain (at x y r), never a copper mirror. On a unibody it only
+      # duplicates hardware -- test/pcb.test.js measures exactly how much.
       switches:
         what: choc
         where: true
@@ -383,13 +272,9 @@ pcbs:
 
       # column_net -> switch -> colrow -> diode -> row_net
       #
-      # Placed ABOVE the switch. Below is not available: the Choc hotswap
-      # socket occupies y = -7.5 .. -2.3 and drills 3mm holes at (5, -3.75)
-      # and (0, -5.95). A diode at [0, -4.7] puts its body over the (0,-5.95)
-      # hole and its own 0.99mm drill inside the (5,-3.75) hole. Above the
-      # switch is clear from the 3.4mm centre hole (+/-1.7) up to the next
-      # row's socket (+9.6), and +5 sits in the middle of that band with
-      # 2.3mm and 3.6mm of margin.
+      # ABOVE the switch. Below is not available: the hotswap socket drills 3mm
+      # holes at (5, -3.75) and (0, -5.95), and a diode at [0, -4.7] puts its
+      # own drill inside the first. See test/pcb.test.js.
       diodes:
         what: diode
         where: true
@@ -399,8 +284,7 @@ pcbs:
         adjust:
           shift: [0, 5]
 
-      # nice!nano v2 is pin-compatible with the Pro Micro, so the stock
-      # promicro footprint is the correct outline and pinout. Placed at an
+      # nice!nano v2 is pin-compatible with the Pro Micro. Placed at an
       # absolute [0, y] with no ref, which needs no counter-rotation: an
       # unreferenced anchor is already unrotated.
       mcu:
@@ -410,17 +294,11 @@ pcbs:
         params:
           orientation: up
 
-      # --- Battery ---------------------------------------------------------
-      # HAND-WIRED ON PURPOSE. The promicro footprint has no B+/B- pads, and
-      # the nice!nano expects the cell on B+/B- so its onboard charger can
-      # see it. Netting the cell to RAW instead would bypass the charger
-      # entirely -- the board would run but never charge, and USB would then
-      # be driving the RAW rail that the cell is sitting on.
-      #
-      # So: cell -> JST -> BAT_P -> slider -> BAT_SW, and BAT_SW is run to
-      # the nice!nano B+ pad with a wire. BAT_SW and GND-side BAT_N will show
-      # as single-pad nets in KiCad. That is expected; do not "fix" it by
-      # connecting them to RAW.
+      # HAND-WIRED: the promicro footprint has no B+/B- pads, and the nice!nano
+      # expects the cell on B+/B- so its onboard charger can see it. Netting to
+      # RAW bypasses the charger -- the board runs but never charges.
+      # Chain: cell -> JST -> BAT_P -> slider -> BAT_SW, then BAT_SW to B+ by
+      # hand. BAT_SW and BAT_N showing as single-pad nets is expected.
       battery:
         what: jstph
         where:
