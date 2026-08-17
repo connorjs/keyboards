@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Geometry + wiring sanity check for the monoblock ergogen configs.
 //
-//   npm i ergogen makerjs js-yaml
-//   node tools/check.js ../03-pcb.yaml
+//   npm install
+//   node tools/check.js keyboard.yaml
 //
 // Checks, in order:
 //   1. key count and left/right split
@@ -22,7 +22,7 @@ const units_lib = require('ergogen/src/units');
 const points_lib = require('ergogen/src/points');
 const outlines_lib = require('ergogen/src/outlines');
 
-const file = process.argv[2] || path.join(__dirname, '..', '03-pcb.yaml');
+const file = process.argv[2] || path.join(__dirname, '..', 'keyboard.yaml');
 const cfg = prep.unnest(yaml.load(fs.readFileSync(file, 'utf8')));
 const units = units_lib.parse(cfg);
 const points = points_lib.parse(cfg.points, units);

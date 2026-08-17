@@ -16,7 +16,7 @@ const units_lib = require('ergogen/src/units');
 const points_lib = require('ergogen/src/points');
 const outlines_lib = require('ergogen/src/outlines');
 
-const src = process.argv[2] || path.join(__dirname, '..', '03-pcb.yaml');
+const src = process.argv[2] || path.join(__dirname, '..', 'keyboard.yaml');
 const dest = process.argv[3] || path.join(__dirname, '..', 'preview.svg');
 
 const cfg = prep.unnest(yaml.load(fs.readFileSync(src, 'utf8')));
