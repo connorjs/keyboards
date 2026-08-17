@@ -1,0 +1,16 @@
+{
+  "name": "monoblock-ergogen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "58-key asymmetric angled monoblock -- ergogen source and verification tooling",
+  "scripts": {
+    "build": "ergogen 03-pcb.yaml -o output",
+    "check": "node tools/check.js 03-pcb.yaml",
+    "preview": "node tools/preview.js 03-pcb.yaml preview.svg"
+  },
+  "dependencies": {
+    "ergogen": "^4.2.1",
+    "js-yaml": "^4.1.0",
+    "makerjs": "^0.18.1"
+  }
+}

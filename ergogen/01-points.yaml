@@ -1,0 +1,145 @@
+meta:
+  engine: 4.1.0
+  version: 1.0.0
+  author: connorjs
+  notes: >
+    Phase 1 - key positions only.
+    58-key asymmetric angled monoblock: left 4x6 + 3 thumbs (27),
+    right 4x7 + 3 thumbs (31). Kailh Choc v1 pitch, 22.5 deg splay per side.
+
+units:
+  # Kailh Choc v1 pitch. ergogen ships these as `cx`/`cy`; aliased for readability.
+  kx: cx # 18mm column pitch
+  ky: cy # 17mm row pitch
+
+  # Splay applied to each half. Spec target is 20-25 deg; 22.5 is the midpoint.
+  splay: 22.5
+
+  # Horizontal separation between the two inner (index-side) columns.
+  # NOTE: this is NOT a free parameter -- see README. Below ~66mm the two
+  # number-row inner keys physically collide, because the splay leans the
+  # top of each half toward the centreline. 82mm is what produces the
+  # ~298mm overall width called for in the design spec.
+  center_gap: 82
+
+  # Column stagger, applied cumulatively outer -> inner.
+  s_pinky: ky/3
+  s_ring: ky/3
+  s_middle: ky/6
+  s_index: -ky/3
+  s_inner: -ky/6
+
+  # Back-compute the left half's anchor so its INNER column lands at
+  # -center_gap/2. Without this the zone is built rightward from its anchor
+  # and the two halves interpenetrate.
+  stag_total: s_pinky + s_ring + s_middle + s_index + s_inner
+  cs: cos(splay * pi / 180)
+  sn: sin(splay * pi / 180)
+  half_dx: 5*kx*cs + stag_total*sn
+  anchor_x: -center_gap/2 - half_dx
+
+# ---------------------------------------------------------------------------
+# Matrix wiring
+#
+# A monoblock runs one controller, so the left and right halves must NOT
+# share column nets -- mirrored keys would otherwise land on the same
+# (column, row) intersection and register as one key.
+#
+#   13 columns : P0-P5 left, P6-P10 + P14-P15 right
+#    5 rows    : P16, P18, P19, P20, P21
+#
+# That is 18 GPIO, which is every usable pin on the Pro Micro footprint.
+# See README -- the nice!nano exposes extra pads if you need headroom.
+# ---------------------------------------------------------------------------
+points:
+  key:
+    padding: ky # row pitch
+    spread: kx # column pitch -- `width`/`height` do NOT set pitch
+    width: kx
+    height: ky
+    bind: [0, 0, 0, 0]
+
+  zones:
+    # ---- Core 4x6 matrix, drawn on the left and mirrored to the right ----
+    matrix:
+      anchor:
+        shift: [anchor_x, 0]
+        # Negative: pinky side rotates away from the user, index side toward.
+        # This is the direction that reduces ulnar deviation.
+        rotate: -splay
+      mirror: 0
+      columns:
+        outer:
+          key.column_net: P0
+          key.mirror.column_net: P6
+        pinky:
+          key.column_net: P1
+          key.mirror.column_net: P7
+          key.stagger: s_pinky
+        ring:
+          key.column_net: P2
+          key.mirror.column_net: P8
+          key.stagger: s_ring
+        middle:
+          key.column_net: P3
+          key.mirror.column_net: P9
+          key.stagger: s_middle
+        index:
+          key.column_net: P4
+          key.mirror.column_net: P10
+          key.stagger: s_index
+        inner:
+          key.column_net: P5
+          key.mirror.column_net: P14
+          key.stagger: s_inner
+      rows:
+        bottom.row_net: P16
+        home.row_net: P18
+        top.row_net: P19
+        num.row_net: P20
+
+    # ---- 3-key radial thumb arc, below the index column, arcing inward ----
+    # Shares column nets with the matrix; its own row net keeps it distinct.
+    thumbs:
+      key:
+        row_net: P21
+      anchor:
+        ref: matrix_index_bottom
+        shift: [0, -ky - 3]
+      mirror: 0
+      columns:
+        t1:
+          key.column_net: P3
+          key.mirror.column_net: P9
+        t2:
+          key.column_net: P4
+          key.mirror.column_net: P10
+          key.splay: -10
+          key.origin: [-kx/2, -ky/2]
+        t3:
+          key.column_net: P5
+          key.mirror.column_net: P14
+          key.splay: -10
+          key.origin: [-kx/2, -ky/2]
+      rows:
+        cluster:
+
+    # ---- 7th column, RIGHT HALF ONLY ----
+    # Built on the left and mirrored, with `asym: clone` dropping the left
+    # copy. Anchoring a plain zone to a `mirror_*` point instead would place
+    # it correctly but leave it rotated the wrong way.
+    ext:
+      key:
+        column_net: P15
+        asym: clone
+      anchor:
+        ref: matrix_outer_bottom
+        shift: [-kx, 0]
+      mirror: 0
+      columns:
+        extra:
+      rows:
+        bottom.row_net: P16
+        home.row_net: P18
+        top.row_net: P19
+        num.row_net: P20
