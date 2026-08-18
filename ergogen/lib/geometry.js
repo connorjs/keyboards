@@ -180,7 +180,60 @@ function dropRow(zone, row) {
   };
 }
 
+// Area centroid of a model, by grid sampling. Used to check that the feet
+// actually support the board rather than merely sitting on it.
+function areaCentroid(model, step = 0.75) {
+  const e = extents(model);
+  let sx = 0;
+  let sy = 0;
+  let n = 0;
+  for (let x = e.left; x <= e.right; x += step) {
+    for (let y = e.bottom; y <= e.top; y += step) {
+      if (maker.measure.isPointInsideModel([x, y], model)) {
+        sx += x;
+        sy += y;
+        n++;
+      }
+    }
+  }
+  return [sx / n, sy / n];
+}
+
+// Counter-clockwise convex hull (monotone chain).
+function convexHull(input) {
+  const pts = [...input].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const hull = [];
+  for (const p of pts) {
+    while (hull.length > 1 && cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) hull.pop();
+    hull.push(p);
+  }
+  const lower = hull.length + 1;
+  for (let i = pts.length - 2; i >= 0; i--) {
+    const p = pts[i];
+    while (hull.length >= lower && cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) hull.pop();
+    hull.push(p);
+  }
+  hull.pop();
+  return hull;
+}
+
+// Distance from a point to the nearest edge of a CCW polygon.
+// Positive means inside; the magnitude is how far it could shift before tipping.
+function marginInside(point, polygon) {
+  let margin = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    const ex = b[0] - a[0];
+    const ey = b[1] - a[1];
+    const d = ((point[0] - a[0]) * ey - (point[1] - a[1]) * ex) / Math.hypot(ex, ey);
+    margin = Math.min(margin, -d);
+  }
+  return margin;
+}
+
 module.exports = {
   SOURCE, PITCH, CAP, MACBOOK, PRO_MICRO_PINS,
-  load, corners, separation, closestPair, gapBetween, extents, loops, discInside, dropRow, keyField,
+  load, corners, separation, closestPair, gapBetween, extents, loops, discInside, dropRow, keyField, areaCentroid, convexHull, marginInside,
 };

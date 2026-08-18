@@ -78,3 +78,16 @@ test('ext_num alone sets board depth; the main number row is free', () => {
     'dropping ext_num should save 6.9mm');
   assert.ok(points.mirror_ext_extra_num.y > points.matrix_outer_num.y);
 });
+
+// Feet exist for stability. Six feet on solid plate still tip if they do not
+// surround the board's mass, so check the support polygon, not just placement.
+test('the feet form a support polygon around the plate centroid', () => {
+  const feet = doc.outlines.bumpons[0].where.map((w) => w.shift);
+  const support = g.convexHull(feet);
+  const centroid = g.areaCentroid(outlines.case);
+
+  assert.equal(support.length, feet.length, 'a foot inside the hull contributes no stability');
+  assert.ok(g.marginInside(centroid, support) > 25,
+    `centroid [${centroid.map((v) => v.toFixed(1))}] is only `
+    + `${g.marginInside(centroid, support).toFixed(1)}mm from tipping`);
+});

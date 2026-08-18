@@ -79,6 +79,11 @@ by 18.3mm; at 66mm by 3.5mm; at 60mm they interpenetrate.
 **`t_tilt` has under 1mm of headroom.** At 12° the thumb cluster clears the
 inner bottom-row key by 0.85mm of keycap. Caps foul at ~13.7°.
 
+**Feet must surround the board's mass.** All six are hull vertices of the
+support polygon, and the plate centroid sits 44.5mm inside it. Moving one
+inboard makes it contribute nothing; moving the front pair up narrows the
+stance.
+
 ## Where the depth goes
 
 Measured on the key field, since a board with no number row has no buildable
