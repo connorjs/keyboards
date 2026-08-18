@@ -1,0 +1,325 @@
+meta:
+  engine: 4.2.0
+  version: 2.0.0
+  author: connorjs
+  notes: >
+    58-key wireless asymmetric angled monoblock, Kailh Choc v1.
+    Left 4x6 + 3 thumbs (27 keys), right 4x7 + 3 thumbs (31 keys).
+    nice!nano v2 / ZMK / LiPo. Single file: points, outlines, PCB.
+
+    Constraints, in the order they bind:
+      1. Fit a 14"/16" MacBook Pro chassis -> width <= 312.6mm
+      2. Number row present, function row absent -> 4 rows
+      3. Symbols reachable without a layer -> 7th column, right only
+      4. Splay to relieve ulnar deviation -> 22.5 deg per half
+
+    Measured claims live in test/, not in comments. `npm test`.
+
+# ===========================================================================
+# UNITS
+# ===========================================================================
+units:
+  kx: cx                       # 18mm column pitch (Choc v1)
+  ky: cy                       # 17mm row pitch
+
+  # The LEFT half rotates by -splay (clockwise), so the top of each half leans
+  # toward the centreline and the halves are tightest at the NUMBER ROW, not
+  # the thumbs. That is what center_gap has to clear.
+  # Splay dominates board depth: see test/plate.test.js.
+  splay: 22.5
+
+  # Horizontal distance between the two INNER (index-side) columns. Sets
+  # overall width 1:1, and is a floor rather than a preference -- below ~66
+  # the inner number keys interpenetrate. See test/clearance.test.js.
+  center_gap: 82
+
+  # Cumulative, applied outer -> inner. Middle finger reaches farthest; the
+  # outer column sits nearest the user because it is a stretched pinky column.
+  s_pinky: ky/3
+  s_ring: ky/3
+  s_middle: ky/6
+  s_index: -ky/3
+  s_inner: -ky/6
+
+  # A zone builds rightward from its anchor, so anchoring the left half at
+  # -center_gap/2 would put its OUTER column there. Back-compute so the INNER
+  # column lands on the centreline offset instead.
+  stag_total: s_pinky + s_ring + s_middle + s_index + s_inner
+  cs: cos(splay * pi / 180)
+  sn: sin(splay * pi / 180)
+  half_dx: 5*kx*cs + stag_total*sn
+  anchor_x: -center_gap/2 - half_dx
+
+  # --- Thumb cluster (UNVALIDATED -- print 1:1 before ordering) -----------
+  t_drop: 24                   # below the index bottom key
+  t_gap: 19.5                  # centre-to-centre along the arc
+  # Arc radius. Larger = flatter row = shallower board. This is not a thumb-CMC
+  # radius: on a flat board a tight curl dives away from the user, lengthening
+  # the reach to the far key.
+  t_pivot: 180
+  t_arc: 2 * asin(t_gap / (2 * t_pivot)) * 180 / pi   # derived, keeps t_gap exact
+  # Counter-rotation against the half's splay, because the thumb does not
+  # approach along the finger axis. Caps foul the inner bottom-row key at
+  # ~13.7, so 12 leaves under 1mm of margin -- test/clearance.test.js pins it.
+  t_tilt: 12
+
+  bezel: 3                     # material around the key field
+  key_box: 0.4                 # oversize raw key rects; exactly-tangent
+                               # rectangles union unreliably
+
+# ===========================================================================
+# POINTS
+#
+#   13 columns  P0-P5 (left), P6-P10 + P14-P15 (right)
+#    5 rows     P16, P18, P19, P20, P21
+#   18 GPIO, which is every usable pin on the Pro Micro footprint.
+#
+# Zero headroom: an encoder needs 2 pins and a layer LED needs 1, and neither
+# fits. Dropping ext to 3 keys onto the right half's spare (column, P21) slots
+# frees P15.
+# ===========================================================================
+points:
+  key:
+    padding: ky                # row pitch -- width/height do NOT set pitch
+    spread: kx                 # column pitch
+    width: kx
+    height: ky
+    bind: [0, 0, 0, 0]
+
+  zones:
+    # Core 4x6 matrix, drawn left and mirrored right.
+    # mirror.column_net is mandatory: ergogen copies column_net verbatim when
+    # mirroring, so without it every key and its twin share an intersection
+    # and register as one press.
+    matrix:
+      anchor:
+        shift: [anchor_x, 0]
+        rotate: -splay
+      mirror: 0
+      columns:
+        outer:
+          key.column_net: P0
+          key.mirror.column_net: P6
+        pinky:
+          key.column_net: P1
+          key.mirror.column_net: P7
+          key.stagger: s_pinky
+        ring:
+          key.column_net: P2
+          key.mirror.column_net: P8
+          key.stagger: s_ring
+        middle:
+          key.column_net: P3
+          key.mirror.column_net: P9
+          key.stagger: s_middle
+        index:
+          key.column_net: P4
+          key.mirror.column_net: P10
+          key.stagger: s_index
+        inner:
+          key.column_net: P5
+          key.mirror.column_net: P14
+          key.stagger: s_inner
+      rows:
+        bottom.row_net: P16
+        home.row_net: P18
+        top.row_net: P19
+        num.row_net: P20
+
+    # 3-key thumb arc. With spread: 0 every column shares one anchor, so a
+    # constant `origin` resolves to the same physical pivot for every key and
+    # they lie on an exact circle of radius t_pivot. Deriving t_arc from t_gap
+    # is what keeps spacing correct when t_pivot changes.
+    # Column nets are borrowed from the matrix; row net P21 keeps them distinct.
+    thumbs:
+      key:
+        row_net: P21
+        spread: 0
+      anchor:
+        ref: matrix_index_bottom
+        shift: [0, -t_drop]
+        rotate: t_tilt
+      mirror: 0
+      columns:
+        t1:
+          key.column_net: P3
+          key.mirror.column_net: P9
+        t2:
+          key.column_net: P4
+          key.mirror.column_net: P10
+          key.splay: -t_arc
+          key.origin: [0, -t_pivot]
+        t3:
+          key.column_net: P5
+          key.mirror.column_net: P14
+          key.splay: -t_arc
+          key.origin: [0, -t_pivot]
+      rows:
+        cluster:
+
+    # 7th column, RIGHT HALF ONLY. Anchors - = [ ] ' \ and Enter near where a
+    # standard board already puts them; 4 keys does not cover all 7 legends.
+    #
+    # Built on the left and mirrored with asym: clone dropping the left copy.
+    # Anchoring a plain zone to a mirror_* point instead places it correctly
+    # but rotated the wrong way, because shifts mirror inside a mirrored frame.
+    #
+    # ext_num is the highest point on the board and alone sets its depth --
+    # see test/plate.test.js. Cutting it saves 6.9mm and frees P15.
+    ext:
+      key:
+        column_net: P15
+        asym: clone
+      anchor:
+        ref: matrix_outer_bottom
+        shift: [-kx, 0]
+      mirror: 0
+      columns:
+        extra:
+      rows:
+        bottom.row_net: P16
+        home.row_net: P18
+        top.row_net: P19
+        num.row_net: P20
+
+# ===========================================================================
+# OUTLINES
+# ===========================================================================
+outlines:
+  # Oversized by key_box: at exactly [kx, ky] the rectangles are only tangent,
+  # and unioning tangent polygons is numerically fragile.
+  raw:
+    - what: rectangle
+      where: true
+      size: [kx + key_box, ky + key_box]
+
+  # Bezel around the key field. On its own this is TWO disjoint islands.
+  halves:
+    - what: outline
+      name: raw
+      expand: bezel
+      fillet: 2
+
+  # Structural web across the centre wedge, tying the halves into one body and
+  # carrying the MCU, battery and switches. Every vertex is a ref, so the web
+  # re-derives when splay or center_gap change.
+  bridge:
+    - what: polygon
+      points:
+        - ref: matrix_inner_num
+          shift: [0, ky/2 + bezel]
+        - ref: mirror_matrix_inner_num
+          shift: [0, ky/2 + bezel]
+        - ref: mirror_matrix_inner_bottom
+          shift: [0, -ky/2]
+        - ref: mirror_thumbs_t3_cluster
+          shift: [0, -ky/2 - bezel]
+        - ref: thumbs_t3_cluster
+          shift: [0, -ky/2 - bezel]
+        - ref: matrix_inner_bottom
+          shift: [0, -ky/2]
+
+  # The plate / PCB edge cut. Must be exactly one closed loop.
+  case:
+    - what: outline
+      name: halves
+    - what: outline
+      name: bridge
+      operation: add
+
+  # Silicone feet, EXPORTED FOR THE CASE, not cut from the plate.
+  # The board is not centred on the origin (the 7th column is right-only), and
+  # the MacBook keyboard well is narrower than the plate, so feet outboard of
+  # the well rest on the speaker grille. test/plate.test.js enforces both.
+  # Front-to-back placement is a measurement this file cannot derive.
+  bumpons:
+    - what: circle
+      radius: 4
+      where:
+        - shift: [-107, 52]
+        - shift: [124, 52]
+        - shift: [-125, 2]
+        - shift: [142, 2]
+        - shift: [-58, -42]
+        - shift: [58, -42]
+
+  # No trackpad relief: the 14"/16" trackpad is Force Touch, so it has no
+  # moving parts to depress, and silicone is not conductive. A relief would
+  # only weaken the web carrying the battery.
+
+# ===========================================================================
+# PCB
+# ===========================================================================
+pcbs:
+  monoblock:
+    outlines:
+      main:
+        outline: case
+    footprints:
+      # reverse MUST stay false. It exists so one panel can serve both halves
+      # of a SPLIT board; ergogen mirrors a point by negating x and r and emits
+      # a plain (at x y r), never a copper mirror. On a unibody it only
+      # duplicates hardware -- test/pcb.test.js measures exactly how much.
+      switches:
+        what: choc
+        where: true
+        params:
+          hotswap: true
+          reverse: false
+          keycaps: true
+          from: "{{column_net}}"
+          to: "{{colrow}}"
+
+      # column_net -> switch -> colrow -> diode -> row_net
+      #
+      # ABOVE the switch. Below is not available: the hotswap socket drills 3mm
+      # holes at (5, -3.75) and (0, -5.95), and a diode at [0, -4.7] puts its
+      # own drill inside the first. See test/pcb.test.js.
+      diodes:
+        what: diode
+        where: true
+        params:
+          from: "{{colrow}}"
+          to: "{{row_net}}"
+        adjust:
+          shift: [0, 5]
+
+      # nice!nano v2 is pin-compatible with the Pro Micro. Placed at an
+      # absolute [0, y] with no ref, which needs no counter-rotation: an
+      # unreferenced anchor is already unrotated.
+      mcu:
+        what: promicro
+        where:
+          shift: [0, -28]
+        params:
+          orientation: up
+
+      # HAND-WIRED: the promicro footprint has no B+/B- pads, and the nice!nano
+      # expects the cell on B+/B- so its onboard charger can see it. Netting to
+      # RAW bypasses the charger -- the board runs but never charges.
+      # Chain: cell -> JST -> BAT_P -> slider -> BAT_SW, then BAT_SW to B+ by
+      # hand. BAT_SW and BAT_N showing as single-pad nets is expected.
+      battery:
+        what: jstph
+        where:
+          shift: [0, -52]
+        params:
+          pos: BAT_P
+          neg: BAT_N
+
+      power_switch:
+        what: slider
+        where:
+          shift: [0, -4]
+        params:
+          from: BAT_P
+          to: BAT_SW
+
+      # RST/GND, not a GPIO -- the nice!nano reset is a dedicated pin.
+      reset:
+        what: button
+        where:
+          shift: [0, 8]
+        params:
+          from: RST
+          to: GND

@@ -1,0 +1,17 @@
+{
+  "name": "monoblock-ergogen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "58-key asymmetric angled monoblock -- ergogen source and verification tests",
+  "scripts": {
+    "build": "ergogen keyboard.yaml -o output",
+    "preview": "node tools/preview.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "ergogen": "^4.2.1",
+    "js-yaml": "^4.1.0",
+    "makerjs": "^0.18.1"
+  }
+}
